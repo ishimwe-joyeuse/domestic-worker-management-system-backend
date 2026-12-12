@@ -14,6 +14,11 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import com.domesticworker.management.domain.Employer;
+import com.domesticworker.management.domain.Worker;
+import com.domesticworker.management.repository.EmployerRepository;
+import com.domesticworker.management.repository.WorkerRepository;
+
 import com.domesticworker.management.domain.Assignment;
 import com.domesticworker.management.domain.AssignmentStatus;
 import com.domesticworker.management.repository.AssignmentRepository;
@@ -23,43 +28,83 @@ import com.domesticworker.management.repository.WorkReportRepository;
 public class AssignmentService {
 
     @Autowired
+private EmployerRepository employerRepository;
+
+@Autowired
+private WorkerRepository workerRepository;
+
+    @Autowired
     private AssignmentRepository assignmentRepository;
 
     @Autowired
 private WorkReportRepository workReportRepository;
 
     // CREATE - D1: Safe saving
-    public Assignment saveAssignment(Assignment assignment) {
+   // CREATE - D1: Safe saving
+public Assignment saveAssignment(Assignment assignment) {
 
-        // Check if assignment date is in the past
-        if (assignment.getStartDate().isBefore(LocalDate.now())) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Assignment date cannot be in the past"
-            );
-        }
+    // Check required employer and worker
+    if (assignment.getEmployer() == null
+            || assignment.getEmployer().getId() == null
+            || assignment.getWorker() == null
+            || assignment.getWorker().getId() == null) {
 
-        // Check if worker already has an active assignment on that date
-        boolean alreadyAssigned =
-                assignmentRepository.existsByWorker_IdAndStartDateAndStatusNot(
-                        assignment.getWorker().getId(),
-                        assignment.getStartDate(),
-                        AssignmentStatus.TERMINATED
-                );
-
-        if (alreadyAssigned) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Worker already has an assignment starting on that date"
-            );
-        }
-
-        // Every new assignment starts as REQUESTED
-        assignment.setStatus(AssignmentStatus.REQUESTED);
-
-        return assignmentRepository.save(assignment);
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Please select both an employer and a worker"
+        );
     }
 
+    // Retrieve existing employer from database
+    Employer employer = employerRepository.findById(
+            assignment.getEmployer().getId()
+    ).orElseThrow(() -> new ResponseStatusException(
+            HttpStatus.NOT_FOUND,
+            "Employer not found"
+    ));
+
+    // Retrieve existing worker from database
+    Worker worker = workerRepository.findById(
+            assignment.getWorker().getId()
+    ).orElseThrow(() -> new ResponseStatusException(
+            HttpStatus.NOT_FOUND,
+            "Worker not found"
+    ));
+
+    // Attach existing database records
+    assignment.setEmployer(employer);
+    assignment.setWorker(worker);
+
+    // Check if assignment date is in the past
+    if (assignment.getStartDate() == null
+            || assignment.getStartDate().isBefore(LocalDate.now())) {
+
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Assignment date cannot be in the past"
+        );
+    }
+
+    // Check if worker already has an active assignment
+    boolean alreadyAssigned =
+            assignmentRepository.existsByWorker_IdAndStartDateAndStatusNot(
+                    worker.getId(),
+                    assignment.getStartDate(),
+                    AssignmentStatus.TERMINATED
+            );
+
+    if (alreadyAssigned) {
+        throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Worker already has an assignment starting on that date"
+        );
+    }
+
+    // Every new assignment starts as REQUESTED
+    assignment.setStatus(AssignmentStatus.REQUESTED);
+
+    return assignmentRepository.save(assignment);
+}
     // READ ALL
     public List<Assignment> getAllAssignments() {
         return assignmentRepository.findAll();

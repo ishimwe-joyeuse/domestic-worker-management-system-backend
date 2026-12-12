@@ -19,6 +19,9 @@ import com.domesticworker.management.domain.Assignment;
 import com.domesticworker.management.domain.AssignmentStatus;
 
 @Repository
+
+
+
 public interface AssignmentRepository
         extends JpaRepository<Assignment, UUID> {
 
