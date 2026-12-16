@@ -19,9 +19,6 @@ import com.domesticworker.management.domain.Assignment;
 import com.domesticworker.management.domain.AssignmentStatus;
 
 @Repository
-
-
-
 public interface AssignmentRepository
         extends JpaRepository<Assignment, UUID> {
 
@@ -39,36 +36,38 @@ public interface AssignmentRepository
             LocalDate startDate,
             AssignmentStatus status);
 
+    // Check assignments belonging to a worker with a specific status
+    List<Assignment> findByWorker_IdAndStatus(
+            UUID workerId,
+            AssignmentStatus status);
+
     // F1: Count assignments grouped by status
     @Query("SELECT a.status, COUNT(a) FROM Assignment a GROUP BY a.status")
     List<Object[]> countAssignmentsByStatus();
 
     // F2: Terminate assignments for a worker on a date,
-    
-// except assignments already FINISHED
-@Modifying
-@Transactional
-@Query("""
-    UPDATE Assignment a
-    SET a.status = :newStatus
-    WHERE a.worker.id = :workerId
-    AND a.startDate = :date
-    AND a.status <> :finishedStatus
-""")
-int cancelWorkerAssignments(
-        @Param("workerId") UUID workerId,
-        @Param("date") LocalDate date,
-        @Param("newStatus") AssignmentStatus newStatus,
-        @Param("finishedStatus") AssignmentStatus finishedStatus
-);
+    // except assignments already FINISHED
+    @Modifying
+    @Transactional
+    @Query("""
+        UPDATE Assignment a
+        SET a.status = :newStatus
+        WHERE a.worker.id = :workerId
+        AND a.startDate = :date
+        AND a.status <> :finishedStatus
+    """)
+    int cancelWorkerAssignments(
+            @Param("workerId") UUID workerId,
+            @Param("date") LocalDate date,
+            @Param("newStatus") AssignmentStatus newStatus,
+            @Param("finishedStatus") AssignmentStatus finishedStatus
+    );
 
-//Bonus 1
-// Bonus: Dashboard counts
-long countByStartDate(LocalDate startDate);
+    // Bonus 1: Dashboard counts
+    long countByStartDate(LocalDate startDate);
 
-long countByStatus(AssignmentStatus status);
+    long countByStatus(AssignmentStatus status);
 
-//Bonus 2
-
-Page<Assignment> findAll(Pageable pageable);
+    // Bonus 2: Pagination
+    Page<Assignment> findAll(Pageable pageable);
 }

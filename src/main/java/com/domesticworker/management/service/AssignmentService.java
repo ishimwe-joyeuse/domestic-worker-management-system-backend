@@ -28,83 +28,76 @@ import com.domesticworker.management.repository.WorkReportRepository;
 public class AssignmentService {
 
     @Autowired
-private EmployerRepository employerRepository;
+    private EmployerRepository employerRepository;
 
-@Autowired
-private WorkerRepository workerRepository;
+    @Autowired
+    private WorkerRepository workerRepository;
 
     @Autowired
     private AssignmentRepository assignmentRepository;
 
     @Autowired
-private WorkReportRepository workReportRepository;
+    private WorkReportRepository workReportRepository;
 
-    // CREATE - D1: Safe saving
-   // CREATE - D1: Safe saving
-public Assignment saveAssignment(Assignment assignment) {
+    // CREATE: Save a new assignment
+    public Assignment saveAssignment(Assignment assignment) {
 
-    // Check required employer and worker
-    if (assignment.getEmployer() == null
-            || assignment.getEmployer().getId() == null
-            || assignment.getWorker() == null
-            || assignment.getWorker().getId() == null) {
+        // Check required employer and worker
+        if (assignment.getEmployer() == null
+                || assignment.getEmployer().getId() == null
+                || assignment.getWorker() == null
+                || assignment.getWorker().getId() == null) {
 
-        throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Please select both an employer and a worker"
-        );
-    }
-
-    // Retrieve existing employer from database
-    Employer employer = employerRepository.findById(
-            assignment.getEmployer().getId()
-    ).orElseThrow(() -> new ResponseStatusException(
-            HttpStatus.NOT_FOUND,
-            "Employer not found"
-    ));
-
-    // Retrieve existing worker from database
-    Worker worker = workerRepository.findById(
-            assignment.getWorker().getId()
-    ).orElseThrow(() -> new ResponseStatusException(
-            HttpStatus.NOT_FOUND,
-            "Worker not found"
-    ));
-
-    // Attach existing database records
-    assignment.setEmployer(employer);
-    assignment.setWorker(worker);
-
-    // Check if assignment date is in the past
-    if (assignment.getStartDate() == null
-            || assignment.getStartDate().isBefore(LocalDate.now())) {
-
-        throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Assignment date cannot be in the past"
-        );
-    }
-
-    // Check if worker already has an active assignment
-    boolean alreadyAssigned =
-            assignmentRepository.existsByWorker_IdAndStartDateAndStatusNot(
-                    worker.getId(),
-                    assignment.getStartDate(),
-                    AssignmentStatus.TERMINATED
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Please select both an employer and a worker"
             );
+        }
 
-    if (alreadyAssigned) {
-        throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "Worker already has an assignment starting on that date"
-        );
+        // Retrieve existing employer from database
+        Employer employer = employerRepository.findById(
+                assignment.getEmployer().getId()
+        ).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Employer not found"
+        ));
+
+        // Retrieve existing worker from database
+        Worker worker = workerRepository.findById(
+                assignment.getWorker().getId()
+        ).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Worker not found"
+        ));
+
+        // Attach existing database records
+        assignment.setEmployer(employer);
+        assignment.setWorker(worker);
+
+        // Check assignment date
+        if (assignment.getStartDate() == null
+                || assignment.getStartDate().isBefore(LocalDate.now())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Assignment date cannot be in the past"
+            );
+        }
+
+        // Check assignment duration
+        if (assignment.getDurationDays() <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Assignment duration must be greater than zero"
+            );
+        }
+
+        // New assignments always start as REQUESTED
+        assignment.setStatus(AssignmentStatus.REQUESTED);
+
+        return assignmentRepository.save(assignment);
     }
 
-    // Every new assignment starts as REQUESTED
-    assignment.setStatus(AssignmentStatus.REQUESTED);
-
-    return assignmentRepository.save(assignment);
-}
     // READ ALL
     public List<Assignment> getAllAssignments() {
         return assignmentRepository.findAll();
@@ -117,6 +110,7 @@ public Assignment saveAssignment(Assignment assignment) {
 
     // UPDATE
     public Assignment updateAssignment(UUID id, Assignment assignment) {
+
         Optional<Assignment> existing =
                 assignmentRepository.findById(id);
 
@@ -136,26 +130,25 @@ public Assignment saveAssignment(Assignment assignment) {
         return assignmentRepository.save(current);
     }
 
-    // DELETE
-   // E3: Delete assignment only when it has no work reports
-public String deleteAssignment(UUID id) {
+    // DELETE: Delete assignment only when it has no work reports
+    public String deleteAssignment(UUID id) {
 
-    if (!assignmentRepository.existsById(id)) {
-        return "The assignment with that id does not exist";
+        if (!assignmentRepository.existsById(id)) {
+            return "The assignment with that id does not exist";
+        }
+
+        // Check whether the assignment has work reports
+        if (workReportRepository.existsByAssignment_Id(id)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "That assignment has work reports, delete them first"
+            );
+        }
+
+        assignmentRepository.deleteById(id);
+
+        return "Assignment deleted successfully";
     }
-
-    // Check whether the assignment has work reports
-    if (workReportRepository.existsByAssignment_Id(id)) {
-        throw new ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "That assignment has work reports, delete them first"
-        );
-    }
-
-    assignmentRepository.deleteById(id);
-
-    return "Assignment deleted successfully";
-}
 
     // FIND BY STATUS
     public List<Assignment> findByStatus(AssignmentStatus status) {
@@ -163,7 +156,7 @@ public String deleteAssignment(UUID id) {
                 .findByStatusOrderByStartDateAsc(status);
     }
 
-    // B3
+    // B3: Find assignments between two dates
     public List<Assignment> findBetween(
             LocalDate start, LocalDate end) {
 
@@ -171,71 +164,119 @@ public String deleteAssignment(UUID id) {
                 .findByStartDateBetweenOrderByStartDateAsc(start, end);
     }
 
-    //D2
+    // Check whether the worker is available during the requested dates
+    private void checkWorkerAvailability(Assignment assignment) {
+
+        LocalDate newStart = assignment.getStartDate();
+
+        if (newStart == null || assignment.getDurationDays() <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "A valid start date and duration are required"
+            );
+        }
+
+        // Calculate the new assignment end date
+        LocalDate newEnd = newStart.plusDays(
+                assignment.getDurationDays() - 1
+        );
+
+        // Find the worker's existing ASSIGNED assignments
+        List<Assignment> existingAssignments =
+                assignmentRepository.findByWorker_IdAndStatus(
+                        assignment.getWorker().getId(),
+                        AssignmentStatus.ASSIGNED
+                );
+
+        for (Assignment existing : existingAssignments) {
+
+            LocalDate existingStart = existing.getStartDate();
+
+            LocalDate existingEnd = existingStart.plusDays(
+                    existing.getDurationDays() - 1
+            );
+
+            // Check whether the two date ranges overlap
+            boolean overlapping =
+                    !newStart.isAfter(existingEnd)
+                    && !newEnd.isBefore(existingStart);
+
+            if (overlapping) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "This worker already has an assigned job during these dates"
+                );
+            }
+        }
+    }
 
     // D2: Change assignment status
-public String updateAssignmentStatus(UUID id, AssignmentStatus newStatus) {
+    public String updateAssignmentStatus(
+            UUID id, AssignmentStatus newStatus) {
 
-    Optional<Assignment> optionalAssignment =
-            assignmentRepository.findById(id);
+        Optional<Assignment> optionalAssignment =
+                assignmentRepository.findById(id);
 
-    if (optionalAssignment.isEmpty()) {
-        throw new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "The assignment with that id does not exist"
+        if (optionalAssignment.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "The assignment with that id does not exist"
+            );
+        }
+
+        Assignment assignment = optionalAssignment.get();
+        AssignmentStatus currentStatus = assignment.getStatus();
+
+        boolean allowed = false;
+
+        if (currentStatus == AssignmentStatus.REQUESTED) {
+            allowed = newStatus == AssignmentStatus.ASSIGNED
+                    || newStatus == AssignmentStatus.TERMINATED;
+
+        } else if (currentStatus == AssignmentStatus.ASSIGNED) {
+            allowed = newStatus == AssignmentStatus.FINISHED
+                    || newStatus == AssignmentStatus.TERMINATED;
+        }
+
+        if (!allowed) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Cannot change status from " + currentStatus
+                            + " to " + newStatus
+            );
+        }
+
+        // Check availability before approving the assignment
+        if (newStatus == AssignmentStatus.ASSIGNED) {
+            checkWorkerAvailability(assignment);
+        }
+
+        assignment.setStatus(newStatus);
+        assignmentRepository.save(assignment);
+
+        return "Assignment status updated successfully";
+    }
+
+    // F1: Assignment statistics by status
+    public List<Object[]> getAssignmentStatsByStatus() {
+        return assignmentRepository.countAssignmentsByStatus();
+    }
+
+    // F2: Cancel worker assignments
+    public String cancelWorkerAssignments(UUID workerId, LocalDate date) {
+
+        int cancelled = assignmentRepository.cancelWorkerAssignments(
+                workerId,
+                date,
+                AssignmentStatus.TERMINATED,
+                AssignmentStatus.FINISHED
         );
+
+        return cancelled + " assignments cancelled";
     }
 
-    Assignment assignment = optionalAssignment.get();
-    AssignmentStatus currentStatus = assignment.getStatus();
-
-    boolean allowed = false;
-
-    if (currentStatus == AssignmentStatus.REQUESTED) {
-        allowed = newStatus == AssignmentStatus.ASSIGNED
-                || newStatus == AssignmentStatus.TERMINATED;
-    } else if (currentStatus == AssignmentStatus.ASSIGNED) {
-        allowed = newStatus == AssignmentStatus.FINISHED
-                || newStatus == AssignmentStatus.TERMINATED;
+    // Bonus 2: Pagination
+    public Page<Assignment> getAssignmentsPage(Pageable pageable) {
+        return assignmentRepository.findAll(pageable);
     }
-
-    if (!allowed) {
-        throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Cannot change status from " + currentStatus
-                        + " to " + newStatus
-        );
-    }
-
-    assignment.setStatus(newStatus);
-    assignmentRepository.save(assignment);
-
-    return "Assignment status updated successfully";
-}
-//F1
-
-public List<Object[]> getAssignmentStatsByStatus() {
-    return assignmentRepository.countAssignmentsByStatus();
-}
-
-//F2
-
-public String cancelWorkerAssignments(UUID workerId, LocalDate date) {
-
-    int cancelled = assignmentRepository.cancelWorkerAssignments(
-            workerId,
-            date,
-            AssignmentStatus.TERMINATED,
-            AssignmentStatus.FINISHED
-    );
-
-    return cancelled + " assignments cancelled";
-}
-
-//Bonus 2
-public Page<Assignment> getAssignmentsPage(Pageable pageable) {
-    return assignmentRepository.findAll(pageable);
-}
-
-
 }
