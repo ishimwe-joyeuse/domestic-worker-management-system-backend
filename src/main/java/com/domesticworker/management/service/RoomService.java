@@ -10,9 +10,13 @@ import org.springframework.stereotype.Service;
 
 import com.domesticworker.management.domain.Room;
 import com.domesticworker.management.repository.RoomRepository;
+import com.domesticworker.management.repository.WorkerRepository;
 
 @Service
 public class RoomService {
+
+    @Autowired
+private WorkerRepository workerRepository;
 
     @Autowired
     private RoomRepository roomRepository;
@@ -33,6 +37,10 @@ public class RoomService {
     public List<Room> getFreeRooms() {
         return roomRepository.findFreeRooms();
     }
+
+    public boolean isRoomOccupied(int roomNumber) {
+    return workerRepository.existsByRoom_RoomNumber(roomNumber);
+}
 
     // READ ONE
     public Optional<Room> getRoomById(UUID id) {

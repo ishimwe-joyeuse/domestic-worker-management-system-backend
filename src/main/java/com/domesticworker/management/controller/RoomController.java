@@ -5,6 +5,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.util.Map;
+import java.util.HashMap;
+import java.util.ArrayList;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,17 +33,41 @@ public class RoomController {
                 .body("Room saved successfully");
     }
 
-    // READ ALL
-    @GetMapping("/all")
-    public List<Room> getAllRooms() {
-        return roomService.getAllRooms();
+   // READ ALL
+@GetMapping("/all")
+public List<Map<String, Object>> getAllRooms() {
+    List<Map<String, Object>> result = new ArrayList<>();
+
+    for (Room room : roomService.getAllRooms()) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("id", room.getId());
+        data.put("roomNumber", room.getRoomNumber());
+        data.put("name", room.getName());
+        data.put("occupied", roomService.isRoomOccupied(room.getRoomNumber()));
+
+        result.add(data);
     }
 
-    // READ FREE ROOMS
-    @GetMapping("/free")
-    public List<Room> getFreeRooms() {
-        return roomService.getFreeRooms();
+    return result;
+}
+
+// READ FREE ROOMS
+@GetMapping("/free")
+public List<Map<String, Object>> getFreeRooms() {
+    List<Map<String, Object>> result = new ArrayList<>();
+
+    for (Room room : roomService.getFreeRooms()) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("id", room.getId());
+        data.put("roomNumber", room.getRoomNumber());
+        data.put("name", room.getName());
+        data.put("occupied", false);
+
+        result.add(data);
     }
+
+    return result;
+}
 
     // READ ONE
     @GetMapping("/{id}")
